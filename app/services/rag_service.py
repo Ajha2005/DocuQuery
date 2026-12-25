@@ -1,15 +1,23 @@
-from groq import Groq
+from functools import lru_cache
+
+from groq import APIError, Groq, RateLimitError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.exceptions import AnswerServiceError, NotConfigured
 from app.models.chunk import Chunk
 from app.services.embedding_service import embed_text
 
 TOP_K = 4  # how many chunks to retrieve as context
 SNIPPET_LENGTH = 150  # characters shown in citation snippet
 
-_groq_client = Groq(api_key=settings.GROQ_API_KEY)
+
+@lru_cache(maxsize=1)
+def get_groq_client() -> Groq:
+    if not settings.GROQ_API_KEY:
+        raise NotConfigured(["GROQ_API_KEY"])
+    return Groq(api_key=settings.GROQ_API_KEY)
 
 
 def retrieve_relevant_chunks(db: Session, document_id: int, question: str, top_k: int = TOP_K) -> list[Chunk]:
@@ -48,6 +56,7 @@ def build_prompt(question: str, chunks: list[Chunk]) -> str:
     return f"""You are answering questions based ONLY on the provided document excerpts below.
 If the answer is not contained in the excerpts, say you don't have enough information to answer.
 Do not use outside knowledge.
+After each claim, cite the page it came from in square brackets, like [Page 3].
 
 Document excerpts:
 {context_text}
@@ -59,11 +68,18 @@ Answer:"""
 
 def generate_answer(prompt: str) -> str:
     """Calls Groq's chat completion API with the grounded prompt."""
-    response = _groq_client.chat.completions.create(
-        model=settings.GROQ_MODEL,
-        messages=[{"role": "user", "content": prompt}],
-        temperature=0.2,  # low temperature: we want grounded, consistent answers, not creativity
-    )
+    try:
+        response = get_groq_client().chat.completions.create(
+            model=settings.GROQ_MODEL,
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.2,  # low temperature: we want grounded, consistent answers, not creativity
+        )
+    except RateLimitError as e:
+        raise AnswerServiceError(
+            "The free answer quota is used up for the moment. Try again in a minute.", 429
+        ) from e
+    except APIError as e:
+        raise AnswerServiceError("The language model did not respond. Try again.") from e
     return response.choices[0].message.content
 
 

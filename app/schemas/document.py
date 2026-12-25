@@ -1,6 +1,12 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class DocumentTextRequest(BaseModel):
+    """A document whose text was already extracted, one string per page."""
+    filename: str = Field(min_length=1, max_length=255)
+    pages: list[str] = Field(min_length=1)
 
 
 class DocumentResponse(BaseModel):

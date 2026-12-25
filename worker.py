@@ -4,7 +4,7 @@ the FastAPI app:
 
     venv/bin/python worker.py
 
-It blocks, listening on Redis for queued jobs (enqueued by the
+Only needed when REDIS_URL is set. It blocks, listening on Redis for queued jobs (enqueued by the
 upload route), and runs process_document() for each one.
 """
 

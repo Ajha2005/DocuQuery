@@ -2,6 +2,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.core.config import settings
+from app.core.exceptions import NotConfigured
 
 
 def _normalize_db_url(url: str) -> str:
@@ -16,12 +17,25 @@ def _normalize_db_url(url: str) -> str:
     return url
 
 
-engine = create_engine(_normalize_db_url(settings.DATABASE_URL))
+# pool_pre_ping: serverless Postgres (e.g. Neon) drops idle connections when it
+# scales to zero, so check a pooled connection is alive before using it.
+# The placeholder never connects: get_db refuses first when the URL is missing.
+engine = create_engine(
+    _normalize_db_url(settings.DATABASE_URL) or "postgresql://not-configured",
+    pool_pre_ping=True,
+)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
 def get_db():
+    # Imported here because init_db imports this module's engine.
+    from app.db.init_db import ensure_db
+
+    if not settings.DATABASE_URL:
+        raise NotConfigured(["DATABASE_URL"])
+    ensure_db()
+
     db = SessionLocal()
     try:
         yield db

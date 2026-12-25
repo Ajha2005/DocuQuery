@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DocuQuery: ask your PDF, see the page</title>
+<meta name="description" content="Ask a PDF questions in plain English. Each answer cites the page it came from and shows you the passage.">
+<meta name="theme-color" content="#070b1f">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/app.css">
+<script type="module" src="/js/app.js"></script>
+</head>
+<body data-view="home">
+<div class="glow" aria-hidden="true"></div>
+
+<header class="bar">
+  <a class="brand" href="#"><img src="/favicon.svg" alt="" width="26" height="26">DocuQuery</a>
+  <div class="bar-doc" id="barDoc" hidden>
+    <span class="bar-name" id="barName"></span>
+    <span class="bar-pages" id="barPages"></span>
+  </div>
+  <nav class="bar-nav">
+    <button class="quiet only-reader only-narrow" id="showDoc" type="button">View PDF</button>
+    <a class="quiet only-reader" href="#">Open another</a>
+    <a class="quiet only-home" href="https://github.com/Ajha2005/DocuQuery">Source code</a>
+  </nav>
+</header>
+
+<main id="home" class="home">
+  <section class="pitch">
+    <h1>Ask your PDF. <span>See the page it came from.</span></h1>
+    <p class="lead">Ask in plain English. The answer comes only from your document, with the passage marked on the page so you can check it.</p>
+
+    <label class="drop" id="drop">
+      <input type="file" id="file" accept="application/pdf,.pdf">
+      <span class="drop-title">Choose a PDF</span>
+      <span class="drop-sub">or drop one anywhere on this page</span>
+    </label>
+    <p class="problem" id="homeProblem" role="alert" hidden></p>
+    <p class="fine">No sign-in, so please don’t upload anything confidential.</p>
+
+    <section class="recent" id="recent" hidden>
+      <h2>Opened in this browser</h2>
+      <ul id="recentList"></ul>
+    </section>
+  </section>
+
+  <section class="demo" aria-label="Example">
+    <button class="demo-ask" id="demoAsk" type="button">
+      <span class="demo-q" id="demoQ"></span>
+      <span class="demo-go">Try it on this sample</span>
+    </button>
+    <div class="stack" id="stack" aria-hidden="true"></div>
+  </section>
+</main>
+
+<main id="reader" class="reader" hidden>
+  <section class="talk" aria-label="Questions and answers">
+    <div class="turns" id="turns" aria-live="polite"></div>
+    <form class="ask" id="ask">
+      <textarea id="question" rows="1" placeholder="Ask about this document" aria-label="Your question" maxlength="1000"></textarea>
+      <button type="submit" id="send">Ask</button>
+    </form>
+  </section>
+
+  <nav class="map" id="map" aria-label="Pages"></nav>
+
+  <section class="doc" id="doc" aria-label="Document">
+    <div class="doc-scroll" id="docScroll" tabindex="0">
+      <div class="sheet" id="sheet"></div>
+    </div>
+    <div class="doc-bar">
+      <button type="button" id="prev" aria-label="Previous page"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5"/></svg></button>
+      <span id="pageLabel"></span>
+      <button type="button" id="next" aria-label="Next page"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 4.5 13 10l-5.5 5.5"/></svg></button>
+      <span class="doc-note" id="docNote" role="status"></span>
+      <button type="button" class="only-narrow doc-close" id="hideDoc">Back to answers</button>
+    </div>
+  </section>
+</main>
+
+<div class="dropveil" id="veil" aria-hidden="true"><span>Drop to open</span></div>
+<noscript><p style="padding:2rem">DocuQuery needs JavaScript to open and read your PDF.</p></noscript>
+</body>
+</html>

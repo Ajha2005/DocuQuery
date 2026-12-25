@@ -1,14 +1,28 @@
 from pydantic_settings import BaseSettings
 
+
 class Settings(BaseSettings):
-    DATABASE_URL: str
-    GROQ_API_KEY: str
-    EMBEDDING_MODEL: str = "all-MiniLM-L6-v2"
-    GROQ_MODEL: str = "llama3-8b-8192"
+    # Both are required for the app to work. They default to empty so that a
+    # deployment with a missing variable still starts, and /health can say
+    # which one is missing instead of every request returning a bare 500.
+    DATABASE_URL: str = ""
+    GROQ_API_KEY: str = ""
+
+    GROQ_MODEL: str = "openai/gpt-oss-20b"
     APP_ENV: str = "development"
-    REDIS_URL: str = "redis://localhost:6379/0"
+
+    # Optional. When set, uploads are queued for worker.py. When empty (as on
+    # Vercel, which has no long-running processes), the upload request
+    # processes the document itself.
+    REDIS_URL: str = ""
 
     class Config:
         env_file = ".env"
+        extra = "ignore"
+
+    @property
+    def missing(self) -> list[str]:
+        return [name for name in ("DATABASE_URL", "GROQ_API_KEY") if not getattr(self, name)]
+
 
 settings = Settings()

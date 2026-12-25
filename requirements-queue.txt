@@ -1,0 +1,5 @@
+# Only for hosts that run worker.py with REDIS_URL set
+-r requirements.txt
+
+rq==2.1.0
+redis==5.2.1

@@ -44,7 +44,9 @@ def db_session():
     """
     connection = test_engine.connect()
     transaction = connection.begin()
-    session = TestSessionLocal(bind=connection)
+    # Savepoints, so that app code may commit or roll back without ending the
+    # outer transaction that this fixture undoes.
+    session = TestSessionLocal(bind=connection, join_transaction_mode="create_savepoint")
 
     yield session
 

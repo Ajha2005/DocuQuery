@@ -1,42 +1,64 @@
+"""
+Local embeddings with all-MiniLM-L6-v2, run through ONNX Runtime.
+
+Why not sentence-transformers: it pulls in PyTorch, which is far larger than
+the 500 MB a Vercel function may hold. This is the same model and the same three
+steps (tokenize, mean-pool, normalize) without that dependency.
+"""
+
 from functools import lru_cache
+from pathlib import Path
 
-from sentence_transformers import SentenceTransformer
+import numpy as np
+import onnxruntime as ort
+from tokenizers import Tokenizer
 
-from app.core.config import settings
+MODEL_DIR = Path(__file__).resolve().parent.parent / "ml" / "all-MiniLM-L6-v2"
+MAX_TOKENS = 256  # the model's own limit; longer text is truncated
+BATCH_SIZE = 16
 
 
 @lru_cache(maxsize=1)
-def get_embedding_model() -> SentenceTransformer:
-    """
-    Loads the sentence-transformers model once and caches it.
-
-    Why lru_cache: loading this model from disk takes a few seconds.
-    Without caching, every embedding call would reload it from scratch.
-    With maxsize=1, the model is loaded exactly once per process,
-    then reused for every request.
-    """
-    return SentenceTransformer(settings.EMBEDDING_MODEL)
-
-
-def embed_text(text: str) -> list[float]:
-    """
-    Generates a single embedding vector for one piece of text.
-    Returns a plain Python list of 384 floats (matches Chunk.embedding column).
-    """
-    model = get_embedding_model()
-    vector = model.encode(text, convert_to_numpy=True)
-    return vector.tolist()
+def get_embedding_model() -> tuple[Tokenizer, ort.InferenceSession]:
+    """Loads the tokenizer and model once per process, then reuses them."""
+    tokenizer = Tokenizer.from_file(str(MODEL_DIR / "tokenizer.json"))
+    tokenizer.enable_truncation(max_length=MAX_TOKENS)
+    tokenizer.enable_padding(pad_id=0, pad_token="[PAD]")
+    session = ort.InferenceSession(
+        str(MODEL_DIR / "model.onnx"), providers=["CPUExecutionProvider"]
+    )
+    return tokenizer, session
 
 
 def embed_texts(texts: list[str]) -> list[list[float]]:
     """
-    Generates embeddings for multiple texts in a single batch.
+    Generates one 384-dim vector per text (matches Chunk.embedding).
 
-    Why batching matters: encoding 100 chunks one at a time means
-    100 separate forward passes through the model. Batching lets the
-    model process them together, which is significantly faster on
-    both CPU and GPU.
+    Texts are embedded in small batches: faster than one at a time, without
+    holding a whole document's worth of activations in memory.
     """
-    model = get_embedding_model()
-    vectors = model.encode(texts, convert_to_numpy=True)
-    return vectors.tolist()
+    tokenizer, session = get_embedding_model()
+    vectors: list[list[float]] = []
+
+    for start in range(0, len(texts), BATCH_SIZE):
+        encoded = tokenizer.encode_batch(texts[start:start + BATCH_SIZE])
+        ids = np.array([e.ids for e in encoded], dtype=np.int64)
+        mask = np.array([e.attention_mask for e in encoded], dtype=np.int64)
+
+        hidden = session.run(
+            None,
+            {"input_ids": ids, "attention_mask": mask, "token_type_ids": np.zeros_like(ids)},
+        )[0]
+
+        # Mean of the real tokens only, ignoring padding, then unit length.
+        weights = mask[..., None].astype(np.float32)
+        pooled = (hidden * weights).sum(axis=1) / weights.sum(axis=1)
+        pooled /= np.linalg.norm(pooled, axis=1, keepdims=True)
+        vectors.extend(pooled.tolist())
+
+    return vectors
+
+
+def embed_text(text: str) -> list[float]:
+    """Generates a single embedding vector for one piece of text."""
+    return embed_texts([text])[0]

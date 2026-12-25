@@ -1,52 +1,77 @@
 import os
 import shutil
-import uuid
+import tempfile
 
 from fastapi import APIRouter, Depends, UploadFile, File
 from sqlalchemy.orm import Session
-from redis import Redis
-from rq import Queue
 
 from app.api.deps import get_db
 from app.core.config import settings
 from app.core.exceptions import UnsupportedFileType, DocumentNotFound
 from app.models.document import Document
-from app.schemas.document import DocumentResponse, DocumentListResponse
-from app.services.job_service import process_document
+from app.schemas.document import DocumentResponse, DocumentListResponse, DocumentTextRequest
+from app.services.job_service import (
+    process_document,
+    process_document_file,
+    process_document_pages,
+)
+from app.services.pdf_service import PDFExtractionError
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
-UPLOAD_DIR = "uploaded_pdfs"
-os.makedirs(UPLOAD_DIR, exist_ok=True)
+job_queue = None
+if settings.REDIS_URL:
+    # Imported only here: a deployment without a queue doesn't install these.
+    from redis import Redis
+    from rq import Queue
 
-redis_conn = Redis.from_url(settings.REDIS_URL)
-job_queue = Queue("default", connection=redis_conn)
+    job_queue = Queue("default", connection=Redis.from_url(settings.REDIS_URL))
+
+
+def _create_document(db: Session, filename: str) -> Document:
+    if not filename.lower().endswith(".pdf"):
+        raise UnsupportedFileType(filename)
+    document = Document(filename=filename, status="pending")
+    db.add(document)
+    db.commit()
+    db.refresh(document)
+    return document
 
 
 @router.post("", response_model=DocumentResponse)
 def upload_document(file: UploadFile = File(...), db: Session = Depends(get_db)):
-    if not file.filename.lower().endswith(".pdf"):
-        raise UnsupportedFileType(file.filename)
+    """
+    Uploads a PDF. With a queue it returns at once with status "pending";
+    without one it returns when the document is "ready" or "failed".
+    """
+    document = _create_document(db, file.filename or "")
 
-    unique_name = f"{uuid.uuid4()}_{file.filename}"
-    file_path = os.path.join(UPLOAD_DIR, unique_name)
-
-    with open(file_path, "wb") as buffer:
+    # The system temp folder, because it is the only writable one on Vercel.
+    with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as buffer:
         shutil.copyfileobj(file.file, buffer)
 
-    # Create the Document row immediately with status="pending".
-    # Actual processing happens asynchronously in the worker process —
-    # this endpoint returns instantly regardless of file size.
-    document = Document(
-        filename=file.filename,
-        status="pending",
-    )
-    db.add(document)
-    db.commit()
-    db.refresh(document)
+    if job_queue:
+        job_queue.enqueue(process_document, document.id, buffer.name)
+        return document
 
-    job_queue.enqueue(process_document, document.id, file_path)
+    try:
+        process_document_file(db, document, buffer.name)
+    except PDFExtractionError:
+        pass  # not a server error: the document is returned as "failed"
+    finally:
+        os.remove(buffer.name)
+    return document
 
+
+@router.post("/text", response_model=DocumentResponse)
+def add_document_text(request: DocumentTextRequest, db: Session = Depends(get_db)):
+    """
+    Adds a document from page text extracted by the client. Vercel rejects
+    request bodies over 4.5 MB, so the web app uses this for larger PDFs.
+    """
+    document = _create_document(db, request.filename)
+    pages = [{"page_number": i, "text": text} for i, text in enumerate(request.pages, start=1)]
+    process_document_pages(db, document, pages)
     return document
 
 
