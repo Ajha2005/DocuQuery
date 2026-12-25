@@ -8,6 +8,8 @@ DocuQuery is a Retrieval-Augmented Generation (RAG) application that lets you up
 
 ---
 
+🔗 **Live demo:** [docu-query-blond.vercel.app](https://docu-query-blond.vercel.app)
+
 ## Why I built this
 
 This is one half of a two-project portfolio designed to demonstrate end-to-end ML engineering across both structured and unstructured data:
