@@ -1,3 +1,4 @@
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings
 
 
@@ -5,7 +6,11 @@ class Settings(BaseSettings):
     # Both are required for the app to work. They default to empty so that a
     # deployment with a missing variable still starts, and /health can say
     # which one is missing instead of every request returning a bare 500.
-    DATABASE_URL: str = ""
+    # Vercel puts a prefix on a connected database's variables when one is set
+    # there; the second name is the one this project's Neon database has.
+    DATABASE_URL: str = Field(
+        "", validation_alias=AliasChoices("DATABASE_URL", "DOCUQUERY_DB_DATABASE_URL")
+    )
     GROQ_API_KEY: str = ""
 
     GROQ_MODEL: str = "openai/gpt-oss-20b"
